@@ -318,6 +318,7 @@ button{font-family:inherit;}
 .leaflet-popup-content strong{color:var(--blue-d);}
 .pdv-marker{font-size:10px;font-weight:700;color:#fff;text-align:center;line-height:1;font-family:'Inter',sans-serif;}
 
+.solo-tel{display:none}
 .demo-banner{background:linear-gradient(135deg,#FEF3C7,#FDE68A);border-bottom:1px solid #FCD34D;padding:8px 16px;text-align:center;font-size:12px;color:#92400E;font-weight:500;}
 
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
@@ -491,6 +492,17 @@ button{font-family:inherit;}
   .kpi-val{font-size:18px}
   /* El banner ocupaba 92px en dos líneas; una sola basta */
   .demo-banner{font-size:10.5px;padding:6px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* Detalle del día: en vertical lo importante es Promotora + Total.
+     Visitados y C/Venta pasan a una sublínea bajo el nombre. */
+  .tbl-dia th:nth-child(2),.tbl-dia td:nth-child(2),
+  .tbl-dia th:nth-child(3),.tbl-dia td:nth-child(3){display:none}
+  .tbl-dia .solo-tel{display:block;font-size:10.5px;color:var(--t2);font-weight:500;margin-top:2px}
+  /* Cabe entera en vertical: sin min-width ni scroll lateral */
+  .tbl-dia{min-width:0;table-layout:fixed;width:100%}
+  .tbl-dia th:nth-child(1),.tbl-dia td:nth-child(1){width:52%}
+  .tbl-dia th:nth-child(4),.tbl-dia td:nth-child(4){width:18%}
+  .tbl-dia th:nth-child(5),.tbl-dia td:nth-child(5){width:30%}
+  .tbl-dia td,.tbl-dia th{padding:9px 5px;word-break:break-word}
 }
 @media (max-width:420px){
   .side-item{min-width:68px}
@@ -933,7 +945,8 @@ var _marcaKey = '';    // caché: rango+equipo ya cargado en marcaciones
 var SD_USER='', SD_FECHA='', SD_MARCAS=[], SD_UBIC=[], SD_MAP=null;
 var ATT_MES  = '';     // 'YYYY-MM' seleccionado en la tabla de asistencia
 var TAB_ACTUAL = "resumen";
-var FILTROS = { supervisor:"", promotora:"", departamento:"", provincia:"", distrito:"" };
+var FILTROS = { supervisor:"", promotora:"", departamento:"", provincia:"", distrito:"", dia:"" };
+var EXPANDED_DIA = {};   // promotoras desplegadas en el detalle del día
 var EXPANDED_SUPS = {};
 var EXPANDED_PROMS = {};
 var TABS_CONFIG = [
@@ -1045,6 +1058,7 @@ function pintarTiraFiltros(){
     if(FECHA_DESDE && FECHA_HASTA){
       partes.push(FECHA_DESDE===FECHA_HASTA ? fmtFecha(FECHA_DESDE) : (fmtFecha(FECHA_DESDE)+' – '+fmtFecha(FECHA_HASTA)));
     }
+    if(FILTROS.dia) partes.push('Día: ' + fmtFecha(FILTROS.dia));
     if(FILTROS.promotora) partes.push(FILTROS.promotora);
     else if(FILTROS.supervisor) partes.push(FILTROS.supervisor);
     if(FILTROS.departamento) partes.push(FILTROS.departamento);
@@ -2971,7 +2985,8 @@ function setFiltro(key, val) {
 }
 
 function limpiarFiltros() {
-  FILTROS = { supervisor:"", promotora:"", departamento:"", provincia:"", distrito:"" };
+  FILTROS = { supervisor:"", promotora:"", departamento:"", provincia:"", distrito:"", dia:"" };
+  EXPANDED_DIA = {};
   renderFiltros();
   renderContent();
 }
@@ -2985,8 +3000,11 @@ function dataPorRol() {
   return DATA.filter(function(r){ return proms.indexOf(r.usuario) >= 0; });
 }
 
-function dataFiltrada() {
+function dataFiltrada(sinDia) {
   var data = dataPorRol();
+  // El filtro de día lo activa el clic en el evolutivo. El propio evolutivo
+  // se dibuja con sinDia=true para no quedarse en una sola barra.
+  if (FILTROS.dia && !sinDia) data = data.filter(function(r){ return r.fecha === FILTROS.dia; });
   if (FILTROS.supervisor) {
     var proms = SUP_MAP[FILTROS.supervisor] || [];
     data = data.filter(function(r){ return proms.indexOf(r.usuario) >= 0; });
@@ -3129,7 +3147,7 @@ function renderResumen() {
   html += '</div>';
 
   // Evolución diaria (línea de ventas + barras de cobertura)
-  html += renderTendencia(data);
+  html += renderTendencia(dataFiltrada(true));
 
   document.getElementById('content').innerHTML = html;
   activarTendencia();
@@ -3226,6 +3244,14 @@ function renderTendencia(data){
       s+='<rect x="'+(ML+paso*i)+'" y="'+PT+'" width="'+paso+'" height="'+(HL+GAP+HB)+'" fill="#F8FAFC"/>';
   });
 
+  // ── Día seleccionado con un clic: queda marcado para no perderse de vista
+  dd.forEach(function(d,i){
+    if(FILTROS.dia && d.fecha===FILTROS.dia){
+      s+='<rect x="'+(ML+paso*i)+'" y="'+PT+'" width="'+paso+'" height="'+(HL+GAP+HB)+'" fill="#0EA5F9" opacity=".10"/>';
+      s+='<rect x="'+(ML+paso*i+.5)+'" y="'+PT+'" width="'+(paso-1)+'" height="'+(HL+GAP+HB)+'" fill="none" stroke="#0284C7" stroke-width="1.5" stroke-dasharray="4 3"/>';
+    }
+  });
+
   // ── Grid + eje Y del panel de ventas
   for(var g=0; g<=4; g++){
     var yv=yL0-(HL*g/4), val=topTot*g/4;
@@ -3286,9 +3312,9 @@ function renderTendencia(data){
 
   // ── Capa de hover (una banda por día)
   dd.forEach(function(d,i){
-    s+='<rect class="tnd-hit" data-i="'+i+'" x="'+(ML+paso*i)+'" y="'+PT+'" width="'+paso+'" height="'+(HL+GAP+HB)+'" fill="transparent" style="cursor:pointer"/>';
+    s+='<rect class="tnd-hit" data-i="'+i+'" data-f="'+d.fecha+'" x="'+(ML+paso*i)+'" y="'+PT+'" width="'+paso+'" height="'+(HL+GAP+HB)+'" fill="transparent" style="cursor:pointer"/>';
   });
-  s+='<line id="tnd-cross" x1="0" y1="'+PT+'" x2="0" y2="'+yB0+'" stroke="#0F172A" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>';
+  s+='<line id="tnd-cross" x1="0" y1="'+PT+'" x2="0" y2="'+yB0+'" stroke="#0F172A" stroke-width="1" stroke-dasharray="3 3" opacity="0" style="pointer-events:none"/>';
 
   var leg=function(c,t){ return '<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#475569"><span style="width:11px;height:11px;border-radius:3px;background:'+c+'"></span>'+t+'</span>'; };
 
@@ -3303,8 +3329,182 @@ function renderTendencia(data){
         '<svg id="tnd-svg" viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block;overflow:visible" preserveAspectRatio="xMidYMid meet">'+s+'</svg>'+
         '<div id="tnd-tip" style="position:absolute;display:none;pointer-events:none;background:#0F172A;color:#fff;border-radius:10px;padding:9px 11px;font-size:11.5px;line-height:1.65;box-shadow:0 8px 24px rgba(0,0,0,.25);white-space:nowrap;z-index:20"></div>'+
       '</div>'+
-      '<div style="margin-top:8px;font-size:11.5px;color:#94A3B8">Solo días laborables (los domingos no se muestran, salvo que haya habido actividad). Los lunes van sombreados para ubicar el inicio de cada semana. Pasa el cursor por un día para ver el detalle.</div>'+
+      '<div style="margin-top:8px;font-size:11.5px;color:#94A3B8">Solo días laborables (los domingos no se muestran, salvo que haya habido actividad). Los lunes van sombreados para ubicar el inicio de cada semana. <strong style="color:#0284C7">Haz clic en un día</strong> para filtrar todo el tablero por esa fecha.</div>'+
+    '</div>'+
+    renderDetalleDia(data)+
+    '</div>';
+}
+
+// ════════════════════════════════════════════════════════
+// DETALLE DEL DÍA · se abre al hacer clic en el evolutivo
+// Responde: quién vendió más, dónde, a qué cliente, y el
+// desglose por promotora para entender de dónde salió la cifra.
+// ════════════════════════════════════════════════════════
+function focoDia(f){
+  FILTROS.dia = (FILTROS.dia === f) ? '' : f;
+  EXPANDED_DIA = {};
+  try{ renderFiltros(); }catch(e){}
+  renderContent();
+  // Dejar el evolutivo a la vista tras repintar
+  setTimeout(function(){
+    var el=document.getElementById('tnd-wrap');
+    if(el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth', block:'center'});
+  }, 60);
+}
+
+function toggleDiaProm(u){
+  EXPANDED_DIA[u] = !EXPANDED_DIA[u];
+  renderContent();
+}
+
+// Agrupa sumando el total por visita (una visita = un registro)
+function _topPor(filas, campo){
+  var acc={};
+  filas.forEach(function(r){
+    var k=String(r[campo]||'').trim() || '(sin dato)';
+    if(!acc[k]) acc[k]={k:k, tot:0, vis:0, cv:0};
+    acc[k].vis++; acc[k].tot += (r.total||0);
+    if(r.modo==='SI') acc[k].cv++;
+  });
+  return Object.keys(acc).map(function(k){return acc[k];})
+           .sort(function(a,b){ return b.tot-a.tot || b.cv-a.cv; });
+}
+
+function _tarjetaDia(ico, lbl, nombre, detalle){
+  return '<div style="flex:1 1 210px;min-width:200px;background:#F8FAFC;border:1px solid #E8EEF4;border-radius:12px;padding:12px 13px">'+
+    '<div style="font-size:10.5px;font-weight:800;letter-spacing:.4px;color:#64748B">'+ico+' '+lbl+'</div>'+
+    '<div style="font-size:14.5px;font-weight:800;color:#0F172A;margin:5px 0 2px;line-height:1.3">'+nombre+'</div>'+
+    '<div style="font-size:11.5px;color:#64748B">'+detalle+'</div>'+
+  '</div>';
+}
+
+function renderDetalleDia(dataRango){
+  if(!FILTROS.dia){
+    return '<div style="padding:0 14px 14px"><div style="background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:12px;'+
+           'padding:13px 15px;font-size:12.5px;color:#64748B">👆 <strong style="color:#334155">Haz clic en cualquier día</strong> '+
+           'del gráfico para filtrar el tablero por esa fecha y ver quién vendió más, dónde y a qué cliente.</div></div>';
+  }
+
+  var f = FILTROS.dia;
+  var filas = (dataRango||[]).filter(function(r){ return r.fecha===f; });
+
+  var cab = '<div style="padding:0 14px 6px"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;'+
+    'background:#EFF8FF;border:1px solid #BAE0FD;border-radius:12px;padding:11px 14px;margin-bottom:12px">'+
+    '<div style="font-size:13.5px;font-weight:800;color:#075985">📅 '+fmtFecha(f)+'</div>'+
+    '<button onclick="focoDia(\''+f+'\')" style="background:#fff;border:1px solid #BAE0FD;color:#0369A1;border-radius:9px;'+
+    'padding:7px 13px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">✕ Ver todo el rango</button>'+
     '</div></div>';
+
+  if(!filas.length){
+    return cab + '<div style="padding:0 14px 16px;color:#94A3B8;font-size:13px">No hubo registros ese día con los filtros actuales.</div>';
+  }
+
+  var tot=0, vis=filas.length, cv=0;
+  filas.forEach(function(r){ tot+=(r.total||0); if(r.modo==='SI') cv++; });
+  var ef = vis>0 ? Math.round(cv/vis*100) : 0;
+
+  var porProm = _topPor(filas,'usuario');
+  var porZona = _topPor(filas.filter(function(r){return r.modo==='SI';}),'distrito');
+  var porPdv  = _topPor(filas.filter(function(r){return r.modo==='SI';}),'pdv');
+
+  var h = cab + '<div style="padding:0 14px 16px">';
+
+  // Resumen del día en una línea
+  h += '<div style="font-size:13px;color:#475569;line-height:1.7;margin-bottom:12px">'+
+       'Ese día se vendieron <strong style="color:#0F172A">S/ '+fmt(tot)+'</strong> en <strong>'+vis+'</strong> puntos visitados, '+
+       'de los cuales <strong style="color:#16A34A">'+cv+' compraron</strong> ('+ef+'% de efectividad).</div>';
+
+  // Las tres respuestas
+  h += '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">';
+  if(porProm.length) h += _tarjetaDia('🥇','QUIÉN VENDIÓ MÁS', porProm[0].k,
+      'S/ '+fmt(porProm[0].tot)+' · '+porProm[0].cv+' de '+porProm[0].vis+' puntos con venta');
+  if(porZona.length) h += _tarjetaDia('📍','DÓNDE SE VENDIÓ MÁS', porZona[0].k,
+      'S/ '+fmt(porZona[0].tot)+' · '+porZona[0].cv+' cliente(s)');
+  if(porPdv.length)  h += _tarjetaDia('🏪','CLIENTE QUE MÁS COMPRÓ', porPdv[0].k,
+      'S/ '+fmt(porPdv[0].tot));
+  h += '</div>';
+
+  // Desglose por promotora (desplegable)
+  h += '<div style="font-size:12px;font-weight:800;color:#475569;margin:4px 0 7px">DESGLOSE POR PROMOTORA — clic para ver el detalle</div>';
+  h += '<table class="tbl tbl-dia"><thead><tr><th>Promotora</th><th class="r">Visitados</th><th class="r">C/Venta</th><th class="r">Efect.</th><th class="r">Total S/</th></tr></thead><tbody>';
+
+  porProm.forEach(function(o){
+    var efp = o.vis>0 ? Math.round(o.cv/o.vis*100) : 0;
+    var efCol = efp>=65?'var(--green)':(efp>=50?'var(--amber)':'var(--red)');
+    var abierto = !!EXPANDED_DIA[o.k];
+    h += '<tr class="row-sup" onclick="toggleDiaProm(\''+String(o.k).replace(/'/g,"\\'")+'\')">'+
+         '<td><span class="exp-icon'+(abierto?' open':'')+'">▶</span><strong>'+o.k+'</strong>'+
+           '<span class="solo-tel">'+o.vis+' visitados · <b style="color:var(--green)">'+o.cv+' con venta</b></span></td>'+
+         '<td class="r num">'+o.vis+'</td>'+
+         '<td class="r num" style="color:var(--green)">'+o.cv+'</td>'+
+         '<td class="r num" style="color:'+efCol+'"><strong>'+efp+'%</strong></td>'+
+         '<td class="r num"><strong>S/ '+fmt(o.tot)+'</strong></td>'+
+         '</tr>';
+
+    if(abierto){
+      var mias = filas.filter(function(r){ return String(r.usuario||'').trim()===o.k; });
+      h += '<tr class="row-detail"><td colspan="5">'+renderDetalleDiaProm(mias, o.k)+'</td></tr>';
+    }
+  });
+  h += '</tbody></table></div>';
+  return h;
+}
+
+function renderDetalleDiaProm(filas, prom){
+  var conV = filas.filter(function(r){return r.modo==='SI';});
+  var h = '<div class="detail-wrap">';
+  h += '<div class="detail-ttl">📋 '+prom+' — detalle del día</div>';
+
+  // Clientes que compraron
+  var pdvs = _topPor(conV,'pdv');
+  h += '<div class="detail-sub" style="margin-bottom:8px">'+conV.length+' cliente(s) con venta de '+filas.length+' visitados</div>';
+  if(pdvs.length){
+    h += '<div style="font-size:11px;font-weight:800;color:#64748B;margin:8px 0 5px">CLIENTES QUE COMPRARON</div>';
+    h += '<table class="tbl"><thead><tr><th>Cliente</th><th>Distrito</th><th class="r">S/</th></tr></thead><tbody>';
+    pdvs.slice(0,12).forEach(function(o){
+      var una = conV.filter(function(r){ return String(r.pdv||'').trim()===o.k; })[0] || {};
+      h += '<tr><td>'+o.k+'</td><td style="color:var(--t2);font-size:11px">'+(una.distrito||'—')+'</td>'+
+           '<td class="r num"><strong>S/ '+fmt(o.tot)+'</strong></td></tr>';
+    });
+    if(pdvs.length>12) h += '<tr><td colspan="3" style="color:var(--t2);font-size:11px">… y '+(pdvs.length-12)+' cliente(s) más</td></tr>';
+    h += '</tbody></table>';
+  }
+
+  // Productos vendidos
+  var prods={};
+  conV.forEach(function(r){
+    (r.pedido||[]).forEach(function(it){
+      var k=it.nm||it.ean||'(sin nombre)';
+      if(!prods[k]) prods[k]={k:k, q:0, s:0};
+      prods[k].q += (it.qty||0);
+      prods[k].s += (it.qty||0)*(it.price||0);
+    });
+  });
+  var pl = Object.keys(prods).map(function(k){return prods[k];}).sort(function(a,b){return b.s-a.s;});
+  if(pl.length){
+    h += '<div style="font-size:11px;font-weight:800;color:#64748B;margin:12px 0 5px">PRODUCTOS VENDIDOS</div>';
+    h += '<table class="tbl"><thead><tr><th>Producto</th><th class="r">Unid.</th><th class="r">S/</th></tr></thead><tbody>';
+    pl.slice(0,12).forEach(function(o){
+      h += '<tr><td>'+o.k+'</td><td class="r num">'+fmtN(o.q)+'</td><td class="r num">S/ '+fmt(o.s)+'</td></tr>';
+    });
+    if(pl.length>12) h += '<tr><td colspan="3" style="color:var(--t2);font-size:11px">… y '+(pl.length-12)+' producto(s) más</td></tr>';
+    h += '</tbody></table>';
+  }
+
+  // Sin venta: por qué
+  var sinV = filas.filter(function(r){return r.modo!=='SI';});
+  if(sinV.length){
+    var cs={};
+    sinV.forEach(function(r){ var c=r.causal||'(sin causal)'; cs[c]=(cs[c]||0)+1; });
+    var cl = Object.keys(cs).sort(function(a,b){return cs[b]-cs[a];});
+    h += '<div style="font-size:11px;font-weight:800;color:#64748B;margin:12px 0 5px">NO COMPRARON ('+sinV.length+')</div>';
+    h += '<div style="font-size:12px;color:#475569;line-height:1.8">';
+    cl.slice(0,6).forEach(function(c){ h += '<div>• '+c+' — <strong>'+cs[c]+'</strong></div>'; });
+    h += '</div>';
+  }
+
+  h += '</div>';
+  return h;
 }
 
 function activarTendencia(){
@@ -3338,8 +3538,13 @@ function activarTendencia(){
     };
     el.addEventListener('mouseenter', mostrar);
     el.addEventListener('mouseleave', salir);
-    // En teléfono no hay cursor: el toque abre el detalle del día
+    // En teléfono no hay cursor: el toque muestra el globo
     el.addEventListener('touchstart', function(ev){ mostrar.call(el); }, {passive:true});
+    // Clic = filtrar TODO el tablero por ese día
+    el.addEventListener('click', function(){
+      var f = el.getAttribute('data-f');
+      if(f) focoDia(f);
+    });
   });
   wrap.addEventListener('mouseleave', salir);
 }
@@ -3831,7 +4036,7 @@ function renderCausales() {
 
   // Mismo evolutivo diario que en Resumen. Va ARRIBA porque la lista de
   // causales es larga: así se ve al entrar, sin tener que bajar.
-  html = renderTendencia(data) + html;
+  html = renderTendencia(dataFiltrada(true)) + html;
 
   document.getElementById('content').innerHTML = html;
   activarTendencia();
