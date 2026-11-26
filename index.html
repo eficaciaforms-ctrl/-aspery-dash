@@ -959,6 +959,7 @@ var TABS_CONFIG = [
   {id:"asistencia", lbl:"Días relevados", ico:"✅"},
   {id:"marcaciones", lbl:"Marcaciones", ico:"📍"},
   {id:"conclusiones", lbl:"Conclusiones", ico:"📝"},
+  {id:"cruce_ffvv", lbl:"Cruce de Avance FFVV", ico:"📊"},
   {id:"apro_relevos", lbl:"Relevos", ico:"✋"},
   {id:"apro_marcas", lbl:"Marcaciones", ico:"🔄"},
   {id:"auditoria", lbl:"Auditoría", ico:"🧾"},
@@ -1134,6 +1135,7 @@ var MODULOS = [
   {id:'personal',     ico:'👣', lbl:'Personal',     tabs:['marcaciones','asistencia']},
   {id:'geografia',    ico:'📍', lbl:'Geografía',    tabs:['geo']},
   {id:'conclusiones', ico:'📝', lbl:'Conclusiones', tabs:['conclusiones']},
+  {id:'herramientas', ico:'🧰', lbl:'Herramientas', tabs:['cruce_ffvv']},
   {id:'aprobaciones', ico:'✋', lbl:'Aprobaciones', tabs:['apro_relevos','apro_marcas']},
   {id:'control',      ico:'🛡️', lbl:'Control',      tabs:['auditoria','actividad'], roles:['jefe']}
 ];
@@ -3079,6 +3081,7 @@ function renderContent() {
   else if (TAB_ACTUAL === 'mapageneral') renderMapaGeneral();
   else if (TAB_ACTUAL === 'statusday') renderStatusDay();
   else if (TAB_ACTUAL === 'conclusiones') renderConclusiones();
+  else if (TAB_ACTUAL === 'cruce_ffvv') renderCruceFFVV();
   else if (TAB_ACTUAL === 'apro_relevos') renderAproRelevos();
   else if (TAB_ACTUAL === 'apro_marcas') renderAproMarcas();
   else if (TAB_ACTUAL === 'auditoria') renderAuditoria();
@@ -5046,6 +5049,19 @@ function renderSkusPorGeo(data) {
 // ════════════════════════════════════════════════════════
 // TAB: CONCLUSIONES
 // ════════════════════════════════════════════════════════
+function renderCruceFFVV(){
+  var cont = document.getElementById('content'); if(!cont) return;
+  // Idempotente: si el iframe ya está montado, no lo recargues (para no perder los datos cargados en la herramienta)
+  if(document.getElementById('cruce-ffvv-frame')) return;
+  cont.innerHTML = ''
+    + '<div style="margin-bottom:10px">'
+    +   '<div style="font-size:17px;font-weight:700;color:var(--text)">🧰 Cruce de Avance FFVV</div>'
+    +   '<div style="font-size:12px;color:var(--t2);margin-top:2px">Cruza el avance de venta vs. las estructuras de la fuerza de ventas, genera tarjetas por supervisor, ranking y exportaciones. La información que cargas se procesa <b>solo en tu navegador</b> — no se envía a ningún servidor.</div>'
+    + '</div>'
+    + '<iframe id="cruce-ffvv-frame" src="Cruce_Avance_FFVV.html" title="Cruce de Avance FFVV" '
+    +   'style="width:100%;height:82vh;min-height:620px;border:1px solid var(--border);border-radius:14px;background:#fff;display:block"></iframe>';
+}
+
 function renderConclusiones() {
   var data = dataFiltrada();
   var m = calcMetricas(data);
