@@ -1404,7 +1404,7 @@ function pintarFuente(){
 function toggleFuente(){
   var f=getFuente()==='firebase'?'sheets':'firebase'; setFuente(f); _servido=''; pintarFuente(); _gasCache={};
   // Olvidar la cobertura en caché: al volver a Firebase se re-detecta
-  _fbMin=null; try{ localStorage.removeItem('dash_fb_min'); localStorage.removeItem('dash_fb_min_t'); }catch(e){}
+  _fbMin=null; _fbMax=null; try{ localStorage.removeItem('dash_fb_min'); localStorage.removeItem('dash_fb_min_t'); localStorage.removeItem('dash_fb_max'); localStorage.removeItem('dash_fb_max_t'); }catch(e){}
   if(f==='sheets') alert('Fuente fijada en GOOGLE SHEETS.\n\nMás lento, pero con todo el histórico.');
   else alert('Fuente fijada en FIREBASE ⚡ (principal).\n\nSi pides fechas anteriores a las que Firebase tiene, el dashboard usa Sheets solo para ese rango, automáticamente.');
   if(typeof recargar==='function') recargar();
@@ -1433,6 +1433,35 @@ function fbMinFecha(cb){
   try{
     var body={ structuredQuery:{ from:[{collectionId:'ventas'}],
       orderBy:[{field:{fieldPath:'fecha'},direction:'ASCENDING'}], limit:1 } };
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var tm=setTimeout(function(){ if(ctrl)ctrl.abort(); },15000);
+    fetch(FB_RUNQUERY,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(body),signal:ctrl?ctrl.signal:undefined})
+      .then(function(r){ clearTimeout(tm); return r.json(); })
+      .then(function(j){ var f=''; if(Array.isArray(j)) j.forEach(function(x){ if(x&&x.document){ var v=_fvD(x.document,'fecha'); if(v) f=String(v); } }); responder(f||''); })
+      .catch(function(){ clearTimeout(tm); responder(''); });
+  }catch(e){ responder(''); }
+}
+
+// ── Hasta qué fecha hay datos en Firebase (último dato migrado/sincronizado).
+//    Igual que fbMinFecha pero en orden DESCENDENTE. Si el rango pedido termina
+//    después de esta fecha, el dashboard usa Sheets (Firebase aún no tiene lo reciente).
+var _fbMax=null, _fbMaxEsp=[];
+function fbMaxFecha(cb){
+  if(_fbMax!==null){ cb(_fbMax); return; }
+  try{
+    var c=localStorage.getItem('dash_fb_max'), t=parseInt(localStorage.getItem('dash_fb_max_t')||0,10);
+    if(c && t && (Date.now()-t) < 21600000){ _fbMax=c; cb(_fbMax); return; }
+  }catch(e){}
+  _fbMaxEsp.push(cb);
+  if(_fbMaxEsp.length>1) return;
+  function responder(v){
+    _fbMax=v; try{ if(v){ localStorage.setItem('dash_fb_max',v); localStorage.setItem('dash_fb_max_t',String(Date.now())); } }catch(e){}
+    var w=_fbMaxEsp; _fbMaxEsp=[]; w.forEach(function(fn){ fn(v); });
+  }
+  try{
+    var body={ structuredQuery:{ from:[{collectionId:'ventas'}],
+      orderBy:[{field:{fieldPath:'fecha'},direction:'DESCENDING'}], limit:1 } };
     var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
     var tm=setTimeout(function(){ if(ctrl)ctrl.abort(); },15000);
     fetch(FB_RUNQUERY,{method:'POST',headers:{'Content-Type':'application/json'},
@@ -1495,6 +1524,7 @@ function gasGetReal(params, callback){
   if(getFuente()!=='firebase' || !esLectura){ _gasGetSheets(params, callback); return; }
 
   var desde = params.desde || params.fecha || '';
+  var hasta = params.hasta || params.fecha || desde;
   fbMinFecha(function(detectado){
     // Se toma la fecha MÁS ANTIGUA entre lo verificado y lo detectado.
     // Si la detección falla, no se castiga a Firebase: manda lo verificado.
@@ -1502,13 +1532,22 @@ function gasGetReal(params, callback){
     if(detectado && String(detectado) < String(min)) min = String(detectado);
     _fbCobertura = min;
 
-    if(desde && String(desde) < String(min)){
-      _servido='sheets'; pintarFuente();
-      _gasGetSheets(params, callback); return;   // de verdad es anterior a lo que hay
-    }
-    fbRead(params, function(res){
-      if(res){ _servido='firebase'; pintarFuente(); callback(res); }
-      else   { _servido='sheets';   pintarFuente(); _gasGetSheets(params, callback); }
+    fbMaxFecha(function(detMax){
+      // Firebase cubre [min .. detMax]. Si el rango pedido se sale por abajo
+      // (antes de lo migrado) o por arriba (más reciente de lo que Firebase tiene),
+      // se usa Sheets para no mostrar un período vacío o a medias.
+      var fueraPorAbajo  = desde && String(desde) < String(min);
+      var fueraPorArriba = detMax && hasta && String(hasta) > String(detMax);
+      if(fueraPorAbajo || fueraPorArriba){
+        _servido='sheets'; pintarFuente();
+        _gasGetSheets(params, callback); return;
+      }
+      fbRead(params, function(res){
+        // Firebase SOLO si devuelve filas. Si viene vacío o con error, cae a Sheets
+        // (evita mostrar 0 cuando en realidad la data está en Sheets).
+        if(res && res.filas && res.filas.length){ _servido='firebase'; pintarFuente(); callback(res); }
+        else { _servido='sheets'; pintarFuente(); _gasGetSheets(params, callback); }
+      });
     });
   });
 }
