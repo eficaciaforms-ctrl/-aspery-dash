@@ -1383,9 +1383,10 @@ function pct1(n){return Math.round(n*1000)/10;}
 
   // ── Aplana STATE.structs → por distribuidora, vendedores {n:nombre, c:cod} ──
   function recolectar(){
-    if(!window.STATE || !STATE.structs || !STATE.structs.length) return null;
+    var S = (typeof STATE !== 'undefined' && STATE) ? STATE : (window.STATE || null);
+    if(!S || !S.structs || !S.structs.length) return null;
     var out = [];
-    STATE.structs.forEach(function(st){
+    S.structs.forEach(function(st){
       if(!st || !st.distName) return;
       var vend = [];
       (st.mesas||[]).forEach(function(mesa){
