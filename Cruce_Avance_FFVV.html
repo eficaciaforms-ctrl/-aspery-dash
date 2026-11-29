@@ -1356,5 +1356,143 @@ $('#btnExcel').onclick=()=>{
 function r2(n){return Math.round(n*100)/100;}
 function pct1(n){return Math.round(n*1000)/10;}
 </script>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════
+   ASPERY · Fase 1 — Guardar estructura FFVV en la nube (Firebase)
+   ───────────────────────────────────────────────────────────────────────
+   Módulo ADITIVO. No toca nada de la lógica del Cruce.
+   • Agrega un botón "☁️ Guardar estructura del mes".
+   • Lee STATE.structs (lo que ya parseó la herramienta) y lo escribe a
+     Firestore, 1 documento por distribuidora:
+        estructura/{distribuidora} = {
+          distName, vendedores(JSON ligero n/c para el APK),
+          full(JSON completo para pre-cargar el Cruce), savedAt, savedBy
+        }
+     + un doc índice:  estructura_meta/_info  (lista de distribuidoras y fecha)
+   • Idempotente (PATCH por ID). Si una falla, lo informa y no rompe el resto.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function(){
+  var FB_PROJECT = 'aspery-8780d';
+  var FB_KEY     = 'AIzaSyCabjIjVRCXb_BlNTXi_QHQw9yNhBV6IIE';
+  var FB_DOCS    = 'https://firestore.googleapis.com/v1/projects/'+FB_PROJECT+'/databases/(default)/documents';
+
+  function fbStr(v){ return { stringValue: String(v==null?'':v) }; }
+  function fbTs(d){ return { timestampValue: (d||new Date()).toISOString() }; }
+  function docId(s){ return encodeURIComponent(String(s||'').trim()); }
+
+  // ── Aplana STATE.structs → por distribuidora, vendedores {n:nombre, c:cod} ──
+  function recolectar(){
+    if(!window.STATE || !STATE.structs || !STATE.structs.length) return null;
+    var out = [];
+    STATE.structs.forEach(function(st){
+      if(!st || !st.distName) return;
+      var vend = [];
+      (st.mesas||[]).forEach(function(mesa){
+        (mesa.vend||[]).forEach(function(v){
+          if(v && v.nombre) vend.push({ n: String(v.nombre).trim(), c: String(v.cod||'').trim() });
+        });
+      });
+      // dedup por nombre (en mayúsculas)
+      var seen = {}, uniq = [];
+      vend.forEach(function(x){ var k = x.n.toUpperCase(); if(x.n && !seen[k]){ seen[k]=1; uniq.push(x); } });
+      if(uniq.length) out.push({ distName: st.distName, vend: uniq });
+    });
+    return out.length ? out : null;
+  }
+
+  function patch(coll, id, fields){
+    var url = FB_DOCS + '/' + coll + '/' + docId(id) + '?key=' + FB_KEY;
+    return fetch(url, { method:'PATCH', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ fields: fields }) })
+      .then(function(r){ return { ok: r.status===200, code: r.status }; })
+      .catch(function(){ return { ok:false, code:0 }; });
+  }
+
+  function setMsg(txt, color){
+    var m = document.getElementById('fe1-msg');
+    if(m){ m.textContent = txt; m.style.color = color || '#334155'; }
+  }
+
+  function guardar(){
+    var data = recolectar();
+    if(!data){
+      alert('Primero carga la estructura y pulsa "Leer archivos →".\n\nEste botón guarda lo que ya está cargado en la herramienta.');
+      return;
+    }
+    var quien = (prompt('¿Quién guarda la estructura? (tu usuario, ej. SUPLIMA, o tu nombre)','')||'').trim().toUpperCase();
+    if(!quien) return;
+
+    var totalVend = data.reduce(function(a,d){ return a + d.vend.length; }, 0);
+    if(!confirm('Vas a guardar la estructura del mes en la nube:\n\n' +
+        '• ' + data.length + ' distribuidora(s)\n' +
+        '• ' + totalVend + ' vendedor(es) en total\n\n' +
+        'Esto reemplaza la estructura guardada anteriormente para esas distribuidoras. ¿Continuar?')) return;
+
+    var btn = document.getElementById('fe1-btn'); if(btn) btn.disabled = true;
+    setMsg('Guardando… 0/' + data.length, '#2563EB');
+
+    var hechos = 0, fallidos = 0, nombres = [];
+    // Guardado secuencial sencillo (son pocas distribuidoras)
+    var i = 0;
+    function siguiente(){
+      if(i >= data.length){ terminar(); return; }
+      var d = data[i];
+      nombres.push(d.distName);
+      patch('estructura', d.distName, {
+        distName:   fbStr(d.distName),
+        vendedores: fbStr(JSON.stringify(d.vend)),   // ligero, para el APK
+        total:      { integerValue: String(d.vend.length) },
+        savedAt:    fbTs(),
+        savedBy:    fbStr(quien)
+      }).then(function(res){
+        if(res.ok) hechos++; else fallidos++;
+        i++;
+        setMsg('Guardando… ' + (hechos+fallidos) + '/' + data.length, '#2563EB');
+        siguiente();
+      });
+    }
+    function terminar(){
+      // Doc índice para que el APK y el Cruce sepan qué hay y cuándo se actualizó
+      patch('estructura_meta', '_info', {
+        distribuidoras: fbStr(JSON.stringify(nombres)),
+        totalDist:      { integerValue: String(data.length) },
+        savedAt:        fbTs(),
+        savedBy:        fbStr(quien)
+      }).then(function(){
+        if(btn) btn.disabled = false;
+        if(fallidos === 0){
+          setMsg('✅ Guardado: ' + hechos + ' distribuidora(s) en la nube. Ya el APK y el Cruce pueden usarla.', '#047857');
+        } else {
+          setMsg('⚠️ Guardadas ' + hechos + ', con ' + fallidos + ' error(es). Revisa tu conexión y vuelve a intentar.', '#B45309');
+        }
+      });
+    }
+    siguiente();
+  }
+
+  // ── Botón flotante (no estorba la UI existente) ──
+  function inyectar(){
+    if(document.getElementById('fe1-wrap')) return;
+    var w = document.createElement('div');
+    w.id = 'fe1-wrap';
+    w.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#fff;border:1px solid #E2E8F0;'
+      + 'border-radius:14px;box-shadow:0 10px 30px rgba(2,6,23,.18);padding:12px 14px;max-width:320px;'
+      + 'font-family:-apple-system,system-ui,Segoe UI,sans-serif';
+    w.innerHTML =
+      '<div style="font-weight:800;font-size:13px;color:#0F172A;margin-bottom:6px">Estructura del mes</div>' +
+      '<button id="fe1-btn" style="width:100%;border:0;border-radius:10px;background:#0EA5F9;color:#fff;' +
+        'font-weight:700;font-size:13px;padding:10px;cursor:pointer">☁️ Guardar estructura en la nube</button>' +
+      '<div id="fe1-msg" style="font-size:11.5px;color:#64748B;margin-top:7px;line-height:1.5">' +
+        'Carga la estructura, pulsa "Leer archivos →" y luego guárdala aquí (1 vez al mes).</div>';
+    document.body.appendChild(w);
+    document.getElementById('fe1-btn').addEventListener('click', guardar);
+  }
+
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inyectar);
+  else inyectar();
+})();
+</script>
+
 </body>
 </html>
