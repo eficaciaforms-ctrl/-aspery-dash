@@ -1403,7 +1403,13 @@ function pct1(n){return Math.round(n*1000)/10;}
       var vend = [];
       (st.mesas||[]).forEach(function(mesa){
         (mesa.vend||[]).forEach(function(v){
-          if(v && v.nombre) vend.push({ n: String(v.nombre).trim(), c: String(v.cod||'').trim() });
+          if(v && v.nombre){
+            var o={ n: String(v.nombre).trim(), c: String(v.cod||'').trim() };
+            if(typeof v.cuota==='number') o.q=Math.round(v.cuota*100)/100;
+            if(typeof v.avance==='number') o.a=Math.round(v.avance*100)/100;
+            if(typeof v.pct==='number')   o.p=Math.round(v.pct*1000)/10;
+            vend.push(o);
+          }
         });
       });
       var seen = {}, uniq = [];
@@ -1448,6 +1454,7 @@ function pct1(n){return Math.round(n*1000)/10;}
 
   function guardar(){
     var data = recolectar();
+    var fechaCorte=''; try{ var _fe=document.getElementById('fechaCorte'); if(_fe) fechaCorte=_fe.value||''; }catch(e){}
     if(!data){
       alert('Primero carga la estructura y pulsa "Leer archivos →".\n\nEste botón guarda lo que ya está cargado en la herramienta.');
       return;
@@ -1473,6 +1480,7 @@ function pct1(n){return Math.round(n*1000)/10;}
         distName:   fbStr(d.distName),
         vendedores: fbStr(JSON.stringify(d.vend)),
         total:      { integerValue: String(d.vend.length) },
+        fechaCorte: fbStr(fechaCorte),
         savedAt:    fbTs(cuando),
         savedBy:    fbStr(quien)
       }).then(function(res){
