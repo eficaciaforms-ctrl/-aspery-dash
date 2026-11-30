@@ -954,7 +954,7 @@ var TABS_CONFIG = [
   {id:"causales", lbl:"Causales", ico:"⚠️"},
   {id:"productos", lbl:"Productos", ico:"📦"},
   {id:"stock_det", lbl:"Stock Distrib.", ico:"🏭"},
-  {id:"stock_res", lbl:"Alertas Stock", ico:"🚨"},
+  {id:"stock_res", lbl:"Quiebres", ico:"🚨"},
   {id:"geo", lbl:"Geográfico", ico:"📍"},
   {id:"asistencia", lbl:"Días relevados", ico:"✅"},
   {id:"marcaciones", lbl:"Marcaciones", ico:"📍"},
@@ -1825,6 +1825,43 @@ function renderStockDet() {
 }
 
 // ── TAB: STOCK RESUMEN / ALERTAS ──
+function _fQ(f){ var m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m?(m[3]+'/'+m[2]):String(f||''); }
+function compartirQuiebres(){
+  var data = stockUltimo(stockFiltrado());
+  if(!data.length){ alert('No hay reportes de quiebres para compartir en este rango/filtros.'); return; }
+  var byDist={};
+  data.forEach(function(r){
+    if(!byDist[r.dist]) byDist[r.dist]={dist:r.dist, q:[], p:0};
+    if(r.unidades<=0) byDist[r.dist].q.push(r);
+    else if(r.unidades<=PREQUIEBRE_MAX) byDist[r.dist].p++;
+  });
+  var lista=Object.keys(byDist).map(function(k){return byDist[k];}).filter(function(b){return b.q.length>0||b.p>0;});
+  lista.sort(function(a,b){ return (b.q.length*2+b.p)-(a.q.length*2+a.p); });
+  var totQ=data.filter(function(r){return r.unidades<=0;}).length;
+  var totP=data.filter(function(r){return r.unidades>0&&r.unidades<=PREQUIEBRE_MAX;}).length;
+  var distCrit=lista.filter(function(b){return b.q.length>0;}).length;
+  var rango = (FECHA_DESDE===FECHA_HASTA) ? _fQ(FECHA_DESDE) : (_fQ(FECHA_DESDE)+' al '+_fQ(FECHA_HASTA));
+  var L=[];
+  L.push('\ud83d\udea8 REPORTE DE QUIEBRES \u2014 '+rango);
+  L.push('');
+  L.push('\ud83d\udcca '+totQ+' SKU en quiebre \u00b7 '+totP+' en prequiebre');
+  L.push('\ud83c\udfed '+distCrit+' distribuidora(s) con quiebres');
+  L.push('');
+  if(!lista.length){ L.push('\u2705 Sin quiebres ni prequiebres en este rango.'); }
+  lista.forEach(function(b){
+    var ico = b.q.length>0 ? '\ud83d\udd34' : '\ud83d\udfe1';
+    L.push(ico+' *'+b.dist+'* \u2014 '+b.q.length+' quiebre(s)'+(b.p?(' \u00b7 '+b.p+' prequiebre(s)'):''));
+    b.q.slice(0,10).forEach(function(r){ L.push('   \u2022 '+r.prod+(r.marca?(' ('+r.marca+')'):'')); });
+    if(b.q.length>10) L.push('   \u2022 \u2026 y '+(b.q.length-10)+' m\u00e1s');
+  });
+  L.push('');
+  L.push('Enviado desde Aspery Dash');
+  var txt=L.join('\n');
+  try{
+    if(navigator.share){ navigator.share({text:txt}).catch(function(){ window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank'); }); return; }
+  }catch(e){}
+  window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
+}
 function renderStockRes() {
   var data = stockUltimo(stockFiltrado());
   var cont = document.getElementById('content');
@@ -1867,6 +1904,8 @@ function renderStockRes() {
   }
   html += 'En total hay <strong>' + totQ + ' SKU en quiebre</strong> y ' + totP + ' en prequiebre, distribuidos en ' + distCrit + ' distribuidora(s) con quiebres.';
   html += '</div></div>';
+
+  html += '<div style="margin:0 0 14px"><button onclick="compartirQuiebres()" style="width:100%;max-width:360px;border:0;border-radius:12px;background:#16A34A;color:#fff;font-weight:700;font-size:14px;padding:12px;cursor:pointer">\ud83d\udcf2 Compartir quiebres por WhatsApp</button></div>';
 
   html += '<div class="kpis">';
   html += kpiCard('Distribuidoras', lista.length);
