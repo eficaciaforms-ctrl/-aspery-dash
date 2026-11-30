@@ -1402,12 +1402,15 @@ function pct1(n){return Math.round(n*1000)/10;}
       if(!st || !st.distName) return;
       var vend = [];
       (st.mesas||[]).forEach(function(mesa){
+        var supNom = (mesa.sup && mesa.sup.nombre) ? String(mesa.sup.nombre).trim() : '';
         (mesa.vend||[]).forEach(function(v){
           if(v && v.nombre){
             var o={ n: String(v.nombre).trim(), c: String(v.cod||'').trim() };
             if(typeof v.cuota==='number') o.q=Math.round(v.cuota*100)/100;
             if(typeof v.avance==='number') o.a=Math.round(v.avance*100)/100;
             if(typeof v.pct==='number')   o.p=Math.round(v.pct*1000)/10;
+            if(supNom) o.s=supNom;
+            if(v.zona) o.z=String(v.zona).trim();
             vend.push(o);
           }
         });
