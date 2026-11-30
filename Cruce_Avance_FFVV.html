@@ -1396,13 +1396,39 @@ function pct1(n){return Math.round(n*1000)/10;}
   // ── Aplana STATE.structs → por distribuidora, vendedores {n:nombre, c:cod} ──
   function recolectar(){
     var S = (typeof STATE !== 'undefined' && STATE) ? STATE : (window.STATE || null);
-    if(!S || !S.structs || !S.structs.length) return null;
+    if(!S) return null;
+    function limpiaSup(nom){ try{ if(typeof cleanSupName==='function') return cleanSupName(nom)||''; }catch(e){} return String(nom||'').trim(); }
+    // 1) Preferir STATE.allVend: la MISMA lista cruzada que usan los pantallazos (supervisor via cleanSupName)
+    try{ if(typeof buildAnalisis==='function') buildAnalisis(); }catch(e){}
+    if(S.allVend && S.allVend.length){
+      var byDist={};
+      S.allVend.forEach(function(v){
+        if(!v || !v.dist || !v.nombre) return;
+        if(!byDist[v.dist]) byDist[v.dist]=[];
+        var o={ n:String(v.nombre).trim(), c:String(v.cod||'').trim() };
+        if(typeof v.cuota==='number') o.q=Math.round(v.cuota*100)/100;
+        if(typeof v.avance==='number') o.a=Math.round(v.avance*100)/100;
+        if(typeof v.pct==='number')   o.p=Math.round(v.pct*1000)/10;
+        if(v.sup && v.sup!=='(sin supervisor)') o.s=String(v.sup).trim();
+        if(v.sede && v.sede!=='(sin sede)') o.z=String(v.sede).trim();
+        byDist[v.dist].push(o);
+      });
+      var outA=[];
+      Object.keys(byDist).forEach(function(dn){
+        var seenA={}, uniqA=[];
+        byDist[dn].forEach(function(x){ var k=x.n.toUpperCase(); if(x.n && !seenA[k]){ seenA[k]=1; uniqA.push(x); } });
+        if(uniqA.length) outA.push({ distName:dn, vend:uniqA });
+      });
+      if(outA.length) return outA;
+    }
+    // 2) Fallback: estructura sin cruzar (solo nombres + supervisor de la mesa)
+    if(!S.structs || !S.structs.length) return null;
     var out = [];
     S.structs.forEach(function(st){
       if(!st || !st.distName) return;
       var vend = [];
       (st.mesas||[]).forEach(function(mesa){
-        var supNom = (mesa.sup && mesa.sup.nombre) ? String(mesa.sup.nombre).trim() : '';
+        var supNom = (mesa.sup && mesa.sup.nombre) ? limpiaSup(mesa.sup.nombre) : '';
         (mesa.vend||[]).forEach(function(v){
           if(v && v.nombre){
             var o={ n: String(v.nombre).trim(), c: String(v.cod||'').trim() };
