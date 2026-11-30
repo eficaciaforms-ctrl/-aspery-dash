@@ -1827,7 +1827,7 @@ function renderStockDet() {
 // ── TAB: STOCK RESUMEN / ALERTAS ──
 function _fQ(f){ var m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m?(m[3]+'/'+m[2]):String(f||''); }
 function compartirQuiebres(){
-  var data = stockUltimo(stockFiltrado());
+  var data = _quiebreData();
   if(!data.length){ alert('No hay reportes de quiebres para compartir en este rango/filtros.'); return; }
   var byDist={};
   data.forEach(function(r){
@@ -1862,50 +1862,67 @@ function compartirQuiebres(){
   }catch(e){}
   window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
 }
-function renderStockRes() {
-  var data = stockUltimo(stockFiltrado());
-  var cont = document.getElementById('content');
+var QUIEBRE_FILT = {dist:'', estado:''};
+function _quiebreBase(){ return stockUltimo(stockFiltrado()); }
+function _quiebreData(){
+  var data=_quiebreBase();
+  if(QUIEBRE_FILT.dist) data=data.filter(function(r){ return r.dist===QUIEBRE_FILT.dist; });
+  if(QUIEBRE_FILT.estado==='q') data=data.filter(function(r){ return r.unidades<=0; });
+  else if(QUIEBRE_FILT.estado==='p') data=data.filter(function(r){ return r.unidades>0 && r.unidades<=PREQUIEBRE_MAX; });
+  return data;
+}
+function setQuiebreFilt(k,v){ QUIEBRE_FILT[k]=v; renderStockRes(); }
 
-  if (!data.length) {
+function renderStockRes() {
+  var cont = document.getElementById('content');
+  var base = _quiebreBase();
+  if (!base.length) {
     cont.innerHTML = '<div class="empty">No hay reportes de stock de distribuidoras para este rango y filtros.</div>';
     return;
   }
+  var distSet={}; base.forEach(function(r){ distSet[r.dist]=1; });
+  var distList=Object.keys(distSet).sort();
 
-  // Agrupar por distribuidora
+  var data = _quiebreData();
+
   var buckets = {};
   data.forEach(function(r) {
     if (!buckets[r.dist]) buckets[r.dist] = {dist: r.dist, skus: 0, quiebre: 0, preq: 0, und: 0};
     var b = buckets[r.dist];
-    b.skus++;
-    b.und += r.unidades;
+    b.skus++; b.und += r.unidades;
     if (r.unidades <= 0) b.quiebre++;
     else if (r.unidades <= PREQUIEBRE_MAX) b.preq++;
   });
   var lista = Object.keys(buckets).map(function(k){return buckets[k];});
-  // Ordenar por criticidad: (quiebres + prequiebres) desc
   lista.sort(function(a, b) {
     var ca = a.quiebre * 2 + a.preq, cb = b.quiebre * 2 + b.preq;
     if (cb !== ca) return cb - ca;
     return b.quiebre - a.quiebre;
   });
-
   var totQ = data.filter(function(r){return r.unidades <= 0;}).length;
   var totP = data.filter(function(r){return r.unidades > 0 && r.unidades <= PREQUIEBRE_MAX;}).length;
   var distCrit = lista.filter(function(b){return b.quiebre > 0;}).length;
 
   var html = '';
+  // BOTON COMPARTIR (arriba, bien visible)
+  html += '<div style="margin:0 0 12px"><button onclick="compartirQuiebres()" style="width:100%;max-width:380px;border:0;border-radius:12px;background:#16A34A;color:#fff;font-weight:700;font-size:14px;padding:13px;cursor:pointer;box-shadow:0 4px 12px rgba(22,163,74,.25)">📲 Compartir quiebres por WhatsApp</button></div>';
+  // FILTROS del modulo
+  html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">';
+  html += '<select onchange="setQuiebreFilt(\'dist\',this.value)" style="flex:1;min-width:150px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font-size:13px"><option value="">Distribuidora: todas</option>';
+  distList.forEach(function(d){ html += '<option'+(QUIEBRE_FILT.dist===d?' selected':'')+'>'+d+'</option>'; });
+  html += '</select>';
+  html += '<select onchange="setQuiebreFilt(\'estado\',this.value)" style="flex:1;min-width:150px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font-size:13px">';
+  html += '<option value=""'+(!QUIEBRE_FILT.estado?' selected':'')+'>Estado: todos</option>';
+  html += '<option value="q"'+(QUIEBRE_FILT.estado==='q'?' selected':'')+'>Solo quiebres</option>';
+  html += '<option value="p"'+(QUIEBRE_FILT.estado==='p'?' selected':'')+'>Solo prequiebres</option>';
+  html += '</select></div>';
 
-  // Insight / alerta principal
-  html += '<div class="insight">';
-  html += '<div class="insight-lbl">🚨 ALERTA DE QUIEBRES</div>';
-  html += '<div class="insight-txt">';
+  html += '<div class="insight"><div class="insight-lbl">🚨 ALERTA DE QUIEBRES</div><div class="insight-txt">';
   if (lista.length && (lista[0].quiebre > 0 || lista[0].preq > 0)) {
     html += 'La distribuidora con mayor riesgo es <strong>' + lista[0].dist + '</strong> con <strong>' + lista[0].quiebre + ' quiebre(s)</strong> y ' + lista[0].preq + ' prequiebre(s). ';
   }
-  html += 'En total hay <strong>' + totQ + ' SKU en quiebre</strong> y ' + totP + ' en prequiebre, distribuidos en ' + distCrit + ' distribuidora(s) con quiebres.';
+  html += 'En total hay <strong>' + totQ + ' SKU en quiebre</strong> y ' + totP + ' en prequiebre, en ' + distCrit + ' distribuidora(s) con quiebres.';
   html += '</div></div>';
-
-  html += '<div style="margin:0 0 14px"><button onclick="compartirQuiebres()" style="width:100%;max-width:360px;border:0;border-radius:12px;background:#16A34A;color:#fff;font-weight:700;font-size:14px;padding:12px;cursor:pointer">\ud83d\udcf2 Compartir quiebres por WhatsApp</button></div>';
 
   html += '<div class="kpis">';
   html += kpiCard('Distribuidoras', lista.length);
@@ -1914,41 +1931,31 @@ function renderStockRes() {
   html += kpiCard('Con quiebres', fmtN(distCrit), distCrit > 0 ? 'r' : 'g');
   html += '</div>';
 
-  // Ranking de distribuidoras por quiebres
+  if(!lista.length){ html += '<div class="empty">Sin resultados con estos filtros.</div>'; cont.innerHTML=html; return; }
+
   var maxCrit = Math.max(1, lista[0].quiebre + lista[0].preq);
-  html += '<div class="sec">';
-  html += '<div class="sec-hdr"><div class="sec-ttl"><div class="sec-ttl-ico">🚨</div>Ranking de riesgo por distribuidora</div></div>';
+  html += '<div class="sec"><div class="sec-hdr"><div class="sec-ttl"><div class="sec-ttl-ico">🚨</div>Ranking de riesgo por distribuidora</div></div>';
   lista.forEach(function(b) {
     var crit = b.quiebre + b.preq;
     var pct = Math.round(crit / maxCrit * 100);
     var color = b.quiebre > 0 ? 'var(--red)' : (b.preq > 0 ? 'var(--amber)' : 'var(--green)');
-    html += '<div class="cau-row">';
-    html += '<div class="cau-row-top"><span>' + b.dist + ' <span style="font-size:11px;color:var(--t2)">· ' + b.skus + ' SKU · ' + fmtN(b.und) + ' und</span></span><strong>' + b.quiebre + ' Q · ' + b.preq + ' P</strong></div>';
-    html += '<div class="cau-bar"><div class="cau-bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div>';
-    html += '</div>';
+    html += '<div class="cau-row"><div class="cau-row-top"><span>' + b.dist + ' <span style="font-size:11px;color:var(--t2)">· ' + b.skus + ' SKU · ' + fmtN(b.und) + ' und</span></span><strong>' + b.quiebre + ' Q · ' + b.preq + ' P</strong></div>';
+    html += '<div class="cau-bar"><div class="cau-bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div></div>';
   });
   html += '</div>';
 
-  // Tabla resumen
-  html += '<div class="sec">';
-  html += '<div class="sec-hdr"><div class="sec-ttl"><div class="sec-ttl-ico">📋</div>Resumen por distribuidora</div></div>';
-  html += '<table class="tbl"><thead><tr>';
-  html += '<th style="min-width:200px">Distribuidora</th><th class="r">SKU</th><th class="r">Quiebres</th><th class="r">Prequiebres</th><th class="r">Unidades</th><th class="r">Alerta</th>';
-  html += '</tr></thead><tbody>';
+  html += '<div class="sec"><div class="sec-hdr"><div class="sec-ttl"><div class="sec-ttl-ico">📋</div>Resumen por distribuidora</div></div>';
+  html += '<table class="tbl"><thead><tr><th style="min-width:200px">Distribuidora</th><th class="r">SKU</th><th class="r">Quiebres</th><th class="r">Prequiebres</th><th class="r">Unidades</th><th class="r">Alerta</th></tr></thead><tbody>';
   lista.forEach(function(b) {
     var bdg = b.quiebre > 0 ? 'r' : (b.preq > 0 ? 'a' : 'g');
     var alerta = b.quiebre > 0 ? 'CRÍTICO' : (b.preq > 0 ? 'ATENCIÓN' : 'OK');
-    html += '<tr>';
-    html += '<td><strong>' + b.dist + '</strong></td>';
-    html += '<td class="r num">' + fmtN(b.skus) + '</td>';
+    html += '<tr><td><strong>' + b.dist + '</strong></td><td class="r num">' + fmtN(b.skus) + '</td>';
     html += '<td class="r num" style="color:var(--red);font-weight:700">' + fmtN(b.quiebre) + '</td>';
     html += '<td class="r num" style="color:var(--amber);font-weight:700">' + fmtN(b.preq) + '</td>';
     html += '<td class="r num">' + fmtN(b.und) + '</td>';
-    html += '<td class="r"><span class="bdg bdg-' + bdg + '">' + alerta + '</span></td>';
-    html += '</tr>';
+    html += '<td class="r"><span class="bdg bdg-' + bdg + '">' + alerta + '</span></td></tr>';
   });
-  html += '</tbody></table>';
-  html += '</div>';
+  html += '</tbody></table></div>';
 
   cont.innerHTML = html;
 }
